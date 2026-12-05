@@ -314,3 +314,47 @@ func TestFeeds_EmptyDB(t *testing.T) {
 		t.Errorf("/planet/rss.xml: status = %d", rr.Code)
 	}
 }
+
+func TestConditionalFeedRequests(t *testing.T) {
+	mux := newTestHandler(t)
+	for _, path := range []string{"/news/feed", "/packages/feed", "/releases/feed", "/planet/atom.xml", "/planet/rss.xml"} {
+		t.Run(path, func(t *testing.T) {
+			fetch := func(method, validator string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(method, path, nil)
+				req.Header.Set("If-None-Match", validator)
+				rr := httptest.NewRecorder()
+				mux.ServeHTTP(rr, req)
+				return rr
+			}
+			full := fetch(http.MethodGet, `"old"`)
+			tag := full.Header().Get("ETag")
+			if full.Code != http.StatusOK || tag == "" || full.Body.Len() == 0 {
+				t.Fatalf("GET status %d, ETag %q, bytes %d", full.Code, tag, full.Body.Len())
+			}
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				cached := fetch(method, `"old", `+tag)
+				if cached.Code != http.StatusNotModified || cached.Body.Len() != 0 || cached.Header().Get("ETag") != tag {
+					t.Errorf("%s status %d, ETag %q, bytes %d", method, cached.Code, cached.Header().Get("ETag"), cached.Body.Len())
+				}
+			}
+		})
+	}
+}
+
+func TestFeedETagChangesWhenContentIsEdited(t *testing.T) {
+	db := setupTestDB(t, `INSERT INTO news_item (id, title, link, last_modified) VALUES (1, 'First title', 'https://example.org/news', 1700000000)`)
+	mux := http.NewServeMux()
+	NewHandler(news.NewRepository(db), nil, nil).RegisterRoutes(mux)
+	req := httptest.NewRequest(http.MethodGet, "/news/feed", nil)
+	before := httptest.NewRecorder()
+	mux.ServeHTTP(before, req)
+	if _, err := db.Exec(`UPDATE news_item SET title = 'Edited title' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("If-None-Match", before.Header().Get("ETag"))
+	after := httptest.NewRecorder()
+	mux.ServeHTTP(after, req)
+	if after.Code != http.StatusOK || before.Header().Get("ETag") == after.Header().Get("ETag") {
+		t.Errorf("edited feed status %d, ETags %q and %q", after.Code, before.Header().Get("ETag"), after.Header().Get("ETag"))
+	}
+}

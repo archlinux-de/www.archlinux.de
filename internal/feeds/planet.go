@@ -2,7 +2,6 @@ package feeds
 
 import (
 	"encoding/xml"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -53,10 +52,10 @@ func (h *Handler) planetAtomFeed(w http.ResponseWriter, r *http.Request) {
 	if len(feed.Entries) > 0 {
 		feed.Updated = feed.Entries[0].Updated
 	} else {
-		feed.Updated = formatTime(time.Now().Unix())
+		feed.Updated = formatTime(0)
 	}
 
-	writeAtom(w, feed)
+	writeFeed(w, r, feed, atomContentType)
 }
 
 type rssFeed struct {
@@ -125,15 +124,8 @@ func (h *Handler) planetRSSFeed(w http.ResponseWriter, r *http.Request) {
 	if len(feed.Channel.Items) > 0 {
 		feed.Channel.PubDate = feed.Channel.Items[0].PubDate
 	} else {
-		feed.Channel.PubDate = time.Unix(time.Now().Unix(), 0).UTC().Format(time.RFC1123Z)
+		feed.Channel.PubDate = time.Unix(0, 0).UTC().Format(time.RFC1123Z)
 	}
 
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("Content-Type", "application/rss+xml; charset=UTF-8")
-	_, _ = w.Write([]byte(xml.Header))
-	enc := xml.NewEncoder(w)
-	enc.Indent("", "  ")
-	if err := enc.Encode(feed); err != nil && !layout.IsClientDisconnect(err) {
-		slog.Error("encode planet rss feed", "error", err)
-	}
+	writeFeed(w, r, feed, "application/rss+xml")
 }

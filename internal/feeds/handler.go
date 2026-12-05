@@ -1,8 +1,10 @@
 package feeds
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/xml"
-	"log/slog"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -12,7 +14,10 @@ import (
 	"archded/internal/ui/layout"
 )
 
-const feedItems = 25
+const (
+	feedItems       = 25
+	atomContentType = "application/atom+xml"
+)
 
 type Handler struct {
 	news     *news.Repository
@@ -75,15 +80,20 @@ type atomContent struct {
 	Content string `xml:",chardata"`
 }
 
-func writeAtom(w http.ResponseWriter, feed atomFeed) {
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	w.Header().Set("Content-Type", "application/atom+xml; charset=UTF-8")
-	_, _ = w.Write([]byte(xml.Header))
-	enc := xml.NewEncoder(w)
+func writeFeed(w http.ResponseWriter, r *http.Request, feed any, contentType string) {
+	var body bytes.Buffer
+	body.WriteString(xml.Header)
+	enc := xml.NewEncoder(&body)
 	enc.Indent("", "  ")
-	if err := enc.Encode(feed); err != nil && !layout.IsClientDisconnect(err) {
-		slog.Error("encode atom feed", "error", err)
+	if err := enc.Encode(feed); err != nil {
+		layout.ServerError(w, "encode feed", err)
+		return
 	}
+
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Content-Type", contentType+"; charset=UTF-8")
+	w.Header().Set("ETag", fmt.Sprintf(`W/"%x"`, sha256.Sum256(body.Bytes())))
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body.Bytes()))
 }
 
 func formatTime(unix int64) string {

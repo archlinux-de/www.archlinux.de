@@ -2,7 +2,6 @@ package feeds
 
 import (
 	"net/http"
-	"time"
 
 	"archded/internal/ui/layout"
 )
@@ -51,8 +50,8 @@ func (h *Handler) releasesFeed(w http.ResponseWriter, r *http.Request) {
 	if len(feed.Entries) > 0 {
 		feed.Updated = feed.Entries[0].Updated
 	} else {
-		feed.Updated = formatTime(time.Now().Unix())
+		feed.Updated = formatTime(0)
 	}
 
-	writeAtom(w, feed)
+	writeFeed(w, r, feed, atomContentType)
 }
