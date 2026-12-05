@@ -327,6 +327,13 @@ func TestConditionalFeedRequests(t *testing.T) {
 				return rr
 			}
 			full := fetch(http.MethodGet, `"old"`)
+			wantCache := "public, max-age=300"
+			if path == "/releases/feed" {
+				wantCache = "public, max-age=86400"
+			}
+			if got := full.Header().Get("Cache-Control"); got != wantCache {
+				t.Errorf("Cache-Control = %q, want %q", got, wantCache)
+			}
 			tag := full.Header().Get("ETag")
 			if full.Code != http.StatusOK || tag == "" || full.Body.Len() == 0 {
 				t.Fatalf("GET status %d, ETag %q, bytes %d", full.Code, tag, full.Body.Len())

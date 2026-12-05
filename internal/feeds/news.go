@@ -52,5 +52,5 @@ func (h *Handler) newsFeed(w http.ResponseWriter, r *http.Request) {
 		feed.Updated = formatTime(0)
 	}
 
-	writeFeed(w, r, feed, atomContentType)
+	writeFeed(w, r, feed, atomContentType, feedMaxAge)
 }

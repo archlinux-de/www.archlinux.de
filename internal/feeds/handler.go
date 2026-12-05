@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	feedItems       = 25
-	atomContentType = "application/atom+xml"
+	feedItems         = 25
+	atomContentType   = "application/atom+xml"
+	feedMaxAge        = 5 * time.Minute
+	releaseFeedMaxAge = 24 * time.Hour
 )
 
 type Handler struct {
@@ -80,7 +82,7 @@ type atomContent struct {
 	Content string `xml:",chardata"`
 }
 
-func writeFeed(w http.ResponseWriter, r *http.Request, feed any, contentType string) {
+func writeFeed(w http.ResponseWriter, r *http.Request, feed any, contentType string, maxAge time.Duration) {
 	var body bytes.Buffer
 	body.WriteString(xml.Header)
 	enc := xml.NewEncoder(&body)
@@ -90,7 +92,7 @@ func writeFeed(w http.ResponseWriter, r *http.Request, feed any, contentType str
 		return
 	}
 
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(maxAge.Seconds())))
 	w.Header().Set("Content-Type", contentType+"; charset=UTF-8")
 	w.Header().Set("ETag", fmt.Sprintf(`W/"%x"`, sha256.Sum256(body.Bytes())))
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body.Bytes()))

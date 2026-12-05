@@ -55,7 +55,7 @@ func (h *Handler) planetAtomFeed(w http.ResponseWriter, r *http.Request) {
 		feed.Updated = formatTime(0)
 	}
 
-	writeFeed(w, r, feed, atomContentType)
+	writeFeed(w, r, feed, atomContentType, feedMaxAge)
 }
 
 type rssFeed struct {
@@ -127,5 +127,5 @@ func (h *Handler) planetRSSFeed(w http.ResponseWriter, r *http.Request) {
 		feed.Channel.PubDate = time.Unix(0, 0).UTC().Format(time.RFC1123Z)
 	}
 
-	writeFeed(w, r, feed, "application/rss+xml")
+	writeFeed(w, r, feed, "application/rss+xml", feedMaxAge)
 }
