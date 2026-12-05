@@ -28,8 +28,8 @@ func (h *Handler) planetAtomFeed(w http.ResponseWriter, r *http.Request) {
 			{Href: baseURL + "/news", Rel: "alternate"},
 			{Href: baseURL + "/planet/atom.xml", Rel: "self"},
 		},
-		Icon: baseURL + "/img/archicon.svg",
-		Logo: baseURL + "/img/archlogo.svg",
+		Icon: baseURL + "/static/archicon.svg",
+		Logo: baseURL + "/static/archlogo.svg",
 	}
 
 	for _, item := range items {

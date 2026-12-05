@@ -55,6 +55,9 @@ func getFeed(t *testing.T, mux *http.ServeMux, path string) atomFeed {
 	if err := xml.Unmarshal(rr.Body.Bytes(), &feed); err != nil {
 		t.Fatalf("%s: xml parse error: %v", path, err)
 	}
+	if feed.Icon != "http://example.com/static/archicon.svg" || feed.Logo != "http://example.com/static/archlogo.svg" {
+		t.Errorf("%s: unexpected image URLs %q and %q", path, feed.Icon, feed.Logo)
+	}
 	return feed
 }
 
@@ -67,12 +70,6 @@ func TestNewsFeed_Structure(t *testing.T) {
 
 	if feed.Title != "Aktuelle Arch Linux Neuigkeiten" {
 		t.Errorf("title = %q", feed.Title)
-	}
-	if feed.Icon == "" {
-		t.Error("missing icon")
-	}
-	if feed.Logo == "" {
-		t.Error("missing logo")
 	}
 	if len(feed.Links) != 2 {
 		t.Fatalf("expected 2 links, got %d", len(feed.Links))
@@ -134,12 +131,6 @@ func TestPackagesFeed_Structure(t *testing.T) {
 	if feed.Title != "Aktuelle Arch Linux Pakete" {
 		t.Errorf("title = %q", feed.Title)
 	}
-	if feed.Icon == "" {
-		t.Error("missing icon")
-	}
-	if feed.Logo == "" {
-		t.Error("missing logo")
-	}
 
 	// Must include both stable and testing repos
 	if len(feed.Entries) != 3 {
@@ -190,9 +181,6 @@ func TestReleasesFeed_Structure(t *testing.T) {
 
 	if feed.Title != "Arch Linux Releases" {
 		t.Errorf("title = %q", feed.Title)
-	}
-	if feed.Icon == "" {
-		t.Error("missing icon")
 	}
 
 	// Only available releases (2 of 3)
@@ -299,9 +287,6 @@ func TestFeeds_EmptyDB(t *testing.T) {
 		feed := getFeed(t, mux, path)
 		if feed.Updated == "" {
 			t.Errorf("%s: missing updated on empty feed", path)
-		}
-		if feed.Icon == "" {
-			t.Errorf("%s: missing icon on empty feed", path)
 		}
 	}
 

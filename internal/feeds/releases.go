@@ -24,8 +24,8 @@ func (h *Handler) releasesFeed(w http.ResponseWriter, r *http.Request) {
 			{Href: baseURL + "/releases", Rel: "alternate"},
 			{Href: baseURL + "/releases/feed", Rel: "self"},
 		},
-		Icon: baseURL + "/img/archicon.svg",
-		Logo: baseURL + "/img/archlogo.svg",
+		Icon: baseURL + "/static/archicon.svg",
+		Logo: baseURL + "/static/archlogo.svg",
 	}
 
 	for _, rel := range rels {

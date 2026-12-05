@@ -25,8 +25,8 @@ func (h *Handler) packagesFeed(w http.ResponseWriter, r *http.Request) {
 			{Href: baseURL + "/packages", Rel: "alternate"},
 			{Href: baseURL + "/packages/feed", Rel: "self"},
 		},
-		Icon: baseURL + "/img/archicon.svg",
-		Logo: baseURL + "/img/archlogo.svg",
+		Icon: baseURL + "/static/archicon.svg",
+		Logo: baseURL + "/static/archlogo.svg",
 	}
 
 	for _, p := range pkgs {
