@@ -246,3 +246,35 @@ func TestLegacyMiddleware(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleEncodedLegacyParameters(t *testing.T) {
+	for _, tt := range []struct {
+		query  string
+		target string
+	}{
+		{"page=PackageDetails%3Brepo=extra%3barch=x86_64%3Bpkgname=libc%2B%2B", "/packages/extra/x86_64/libc++"},
+		{"page=GetFileFromMirror%3Bfile=extra%2Fos%2Fx86_64%2Fexample.pkg.tar.xz", "/download/extra/os/x86_64/example.pkg.tar.xz"},
+		{"page=Packages%3Brepository=%3Barchitecture=i686", "/packages"},
+		{"page=MirrorStatus%3Bformat=html", "/mirrors"},
+		{"page=GetFileFromMirror%3Bfile=..%2Fprivate", "/download"},
+		{"page=GetFileFromMirror&file=archive%3Bcopy", "/download/archive;copy"},
+		{"page=Unknown%3Bfile=example", ""},
+	} {
+		t.Run(tt.query, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/?"+tt.query, nil)
+			if !HandleLegacyQuery(rr, req) {
+				t.Fatal("expected legacy query to be handled")
+			}
+			if tt.target == "" {
+				if rr.Code != http.StatusNotFound {
+					t.Errorf("status = %d, want 404", rr.Code)
+				}
+				return
+			}
+			if loc := rr.Header().Get("Location"); rr.Code != http.StatusMovedPermanently || loc != tt.target {
+				t.Errorf("got %d %q, want 301 %q", rr.Code, loc, tt.target)
+			}
+		})
+	}
+}

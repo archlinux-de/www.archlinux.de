@@ -85,7 +85,7 @@ func HandleLegacyQuery(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	page := values.Get("page")
+	page := legacyPage(values)
 	if page == "" {
 		return false
 	}
@@ -104,6 +104,26 @@ func HandleLegacyQuery(w http.ResponseWriter, r *http.Request) bool {
 	// #nosec G710 -- target is from resolveTarget which uses internal/external maps
 	http.Redirect(w, r, target, http.StatusMovedPermanently)
 	return true
+}
+
+// Some historical links encoded the semicolon-separated parameters inside page.
+func legacyPage(values url.Values) string {
+	page := values.Get("page")
+	name, params, packed := strings.Cut(page, ";")
+	if !packed {
+		return page
+	}
+	switch name {
+	case "PackageDetails", "GetFileFromMirror", "Packages", "MirrorStatus":
+		for field := range strings.SplitSeq(params, ";") {
+			if key, value, ok := strings.Cut(field, "="); ok {
+				values.Add(key, value)
+			}
+		}
+		return name
+	default:
+		return page
+	}
 }
 
 var externalRedirects = map[string]string{
