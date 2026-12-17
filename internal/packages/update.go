@@ -20,9 +20,15 @@ type repoConfig struct {
 	Testing      bool
 }
 
-func (repo repoConfig) validatePackageCount(count, existing int) error {
-	if !repo.Testing && (count == 0 || count*2 < existing) {
+func (repo repoConfig) validateSnapshot(count, existing int, hasFiles bool) error {
+	if repo.Testing {
+		return nil
+	}
+	if count == 0 || count*2 < existing {
 		return fmt.Errorf("refusing incomplete %s snapshot: %d packages, %d existing", repo.Name, count, existing)
+	}
+	if !hasFiles {
+		return fmt.Errorf("refusing %s snapshot without file lists", repo.Name)
 	}
 	return nil
 }
@@ -224,6 +230,7 @@ func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader)
 	defer func() { _ = insertFiles.Close() }()
 
 	upsertedIDs := make(map[int64]struct{})
+	hasFiles := false
 
 	if err := pacmandb.Parse(r, func(pkg pacmandb.Package) error {
 		if pkg.Name == "" || pkg.Version == "" || pkg.Architecture == "" {
@@ -258,6 +265,7 @@ func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader)
 		}
 
 		if len(pkg.Files) > 0 {
+			hasFiles = true
 			if _, err := insertFiles.ExecContext(ctx, pkgID, strings.Join(pkg.Files, "\n")); err != nil {
 				return fmt.Errorf("insert files for %s: %w", pkg.Name, err)
 			}
@@ -268,7 +276,7 @@ func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader)
 		return fmt.Errorf("parse %s: %w", repo.Name, err)
 	}
 
-	if err := repo.validatePackageCount(len(upsertedIDs), existing); err != nil {
+	if err := repo.validateSnapshot(len(upsertedIDs), existing, hasFiles); err != nil {
 		return err
 	}
 	slog.Info("parsed packages", "repo", repo.Name, "count", len(upsertedIDs))

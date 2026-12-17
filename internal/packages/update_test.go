@@ -140,7 +140,7 @@ func TestSyncRepositoriesRollsBackOnLaterFailure(t *testing.T) {
 	if err := ensureRepository(t.Context(), db, extra); err != nil {
 		t.Fatal(err)
 	}
-	archive := packagesToArchive(t, []pacmandb.Package{{Name: "bash", Version: "1"}})
+	archive := packagesToArchive(t, []pacmandb.Package{{Name: "bash", Version: "1", Files: []string{"usr/bin/bash"}}})
 	err := syncRepositories(t.Context(), db, []fetchedRepo{
 		{repo: coreRepo, body: io.NopCloser(archive), etag: "v1"},
 		{repo: extra, body: io.NopCloser(strings.NewReader("broken"))},
@@ -161,11 +161,12 @@ func TestSyncRepositoriesRollsBackOnLaterFailure(t *testing.T) {
 
 func TestSyncRejectsIncompleteStableRepository(t *testing.T) {
 	db := setupSyncDB(t)
-	initial := []pacmandb.Package{{Name: "bash", Version: "1"}, {Name: "linux", Version: "1"}, {Name: "glibc", Version: "1"}}
+	initial := []pacmandb.Package{{Name: "bash", Version: "1", Files: []string{"usr/bin/bash"}}, {Name: "linux", Version: "1"}, {Name: "glibc", Version: "1"}}
 	if err := syncPackagesForTest(t.Context(), db, coreRepo, packagesToArchive(t, initial)); err != nil {
 		t.Fatal(err)
 	}
-	for _, incomplete := range [][]pacmandb.Package{nil, initial[:1]} {
+	withoutFiles := []pacmandb.Package{{Name: "bash", Version: "2"}, {Name: "linux", Version: "2"}}
+	for _, incomplete := range [][]pacmandb.Package{nil, initial[:1], withoutFiles} {
 		if err := syncPackagesForTest(t.Context(), db, coreRepo, packagesToArchive(t, incomplete)); err == nil {
 			t.Fatalf("accepted %d packages", len(incomplete))
 		}
@@ -192,7 +193,7 @@ func TestSyncPreservesPopularity(t *testing.T) {
 	ctx := context.Background()
 
 	initial := []pacmandb.Package{
-		{Name: "linux", Base: "linux", Version: "6.6.7-1", Description: "The Linux kernel"},
+		{Name: "linux", Base: "linux", Version: "6.6.7-1", Description: "The Linux kernel", Files: []string{"boot/vmlinuz-linux"}},
 		{Name: "bash", Base: "bash", Version: "5.2-1", Description: "GNU Bourne Again shell"},
 	}
 	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
@@ -209,7 +210,7 @@ func TestSyncPreservesPopularity(t *testing.T) {
 
 	// Re-sync with updated version (as done every 5 minutes by update-packages)
 	updated := []pacmandb.Package{
-		{Name: "linux", Base: "linux", Version: "6.6.8-1", Description: "The Linux kernel"},
+		{Name: "linux", Base: "linux", Version: "6.6.8-1", Description: "The Linux kernel", Files: []string{"boot/vmlinuz-linux"}},
 		{Name: "bash", Base: "bash", Version: "5.2-1", Description: "GNU Bourne Again shell"},
 	}
 	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
@@ -237,7 +238,7 @@ func TestSyncRemovesStalePackages(t *testing.T) {
 	ctx := context.Background()
 
 	initial := []pacmandb.Package{
-		{Name: "linux", Base: "linux", Version: "6.6.7-1"},
+		{Name: "linux", Base: "linux", Version: "6.6.7-1", Files: []string{"boot/vmlinuz-linux"}},
 		{Name: "bash", Base: "bash", Version: "5.2-1"},
 		{Name: "removed-pkg", Base: "removed-pkg", Version: "1.0-1"},
 	}
@@ -247,7 +248,7 @@ func TestSyncRemovesStalePackages(t *testing.T) {
 
 	// Sync again without removed-pkg
 	updated := []pacmandb.Package{
-		{Name: "linux", Base: "linux", Version: "6.6.7-1"},
+		{Name: "linux", Base: "linux", Version: "6.6.7-1", Files: []string{"boot/vmlinuz-linux"}},
 		{Name: "bash", Base: "bash", Version: "5.2-1"},
 	}
 	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
@@ -273,7 +274,7 @@ func TestSyncAddsNewPackagesWithZeroPopularity(t *testing.T) {
 	ctx := context.Background()
 
 	initial := []pacmandb.Package{
-		{Name: "linux", Base: "linux", Version: "6.6.7-1"},
+		{Name: "linux", Base: "linux", Version: "6.6.7-1", Files: []string{"boot/vmlinuz-linux"}},
 	}
 	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
 		t.Fatal(err)
@@ -281,7 +282,7 @@ func TestSyncAddsNewPackagesWithZeroPopularity(t *testing.T) {
 
 	// Sync with an additional new package
 	updated := []pacmandb.Package{
-		{Name: "linux", Base: "linux", Version: "6.6.7-1"},
+		{Name: "linux", Base: "linux", Version: "6.6.7-1", Files: []string{"boot/vmlinuz-linux"}},
 		{Name: "new-pkg", Base: "new-pkg", Version: "1.0-1"},
 	}
 	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
@@ -478,7 +479,8 @@ func TestFetchRepositoryUsesETag(t *testing.T) {
 	ctx := context.Background()
 
 	archive := makeTestArchive(t, map[string]string{
-		"bash-5.2-1/desc": "%NAME%\nbash\n\n%VERSION%\n5.2-1\n\n%ARCH%\nx86_64\n\n%DESC%\nshell\n\n%BUILDDATE%\n1000\n\n%CSIZE%\n100\n\n%ISIZE%\n200\n\n%PACKAGER%\nTest\n\n",
+		"bash-5.2-1/files": "%FILES%\nusr/bin/bash\n\n",
+		"bash-5.2-1/desc":  "%NAME%\nbash\n\n%VERSION%\n5.2-1\n\n%ARCH%\nx86_64\n\n%DESC%\nshell\n\n%BUILDDATE%\n1000\n\n%CSIZE%\n100\n\n%ISIZE%\n200\n\n%PACKAGER%\nTest\n\n",
 	})
 
 	requestCount := 0
@@ -530,10 +532,12 @@ func TestFetchRepositoryHandlesChangedContent(t *testing.T) {
 	ctx := context.Background()
 
 	archiveV1 := makeTestArchive(t, map[string]string{
-		"bash-5.2-1/desc": "%NAME%\nbash\n\n%VERSION%\n5.2-1\n\n%ARCH%\nx86_64\n\n%DESC%\nshell\n\n%BUILDDATE%\n1000\n\n%CSIZE%\n100\n\n%ISIZE%\n200\n\n%PACKAGER%\nTest\n\n",
+		"bash-5.2-1/files": "%FILES%\nusr/bin/bash\n\n",
+		"bash-5.2-1/desc":  "%NAME%\nbash\n\n%VERSION%\n5.2-1\n\n%ARCH%\nx86_64\n\n%DESC%\nshell\n\n%BUILDDATE%\n1000\n\n%CSIZE%\n100\n\n%ISIZE%\n200\n\n%PACKAGER%\nTest\n\n",
 	})
 	archiveV2 := makeTestArchive(t, map[string]string{
-		"bash-5.3-1/desc": "%NAME%\nbash\n\n%VERSION%\n5.3-1\n\n%ARCH%\nx86_64\n\n%DESC%\nshell\n\n%BUILDDATE%\n2000\n\n%CSIZE%\n100\n\n%ISIZE%\n200\n\n%PACKAGER%\nTest\n\n",
+		"bash-5.3-1/files": "%FILES%\nusr/bin/bash\n\n",
+		"bash-5.3-1/desc":  "%NAME%\nbash\n\n%VERSION%\n5.3-1\n\n%ARCH%\nx86_64\n\n%DESC%\nshell\n\n%BUILDDATE%\n2000\n\n%CSIZE%\n100\n\n%ISIZE%\n200\n\n%PACKAGER%\nTest\n\n",
 	})
 
 	currentEtag := `"v1"`
