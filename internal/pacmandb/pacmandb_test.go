@@ -249,6 +249,7 @@ foo>=1.0
 bar<2.0
 baz=1.5
 qux
+libstdc++=16.2.1+r23+gd564253eb6c8-1
 
 `
 	archive := makeTestArchive(t, map[string]string{
@@ -261,10 +262,6 @@ qux
 	}
 
 	rels := packages[0].Relations
-	if len(rels) != 4 {
-		t.Fatalf("expected 4 relations, got %d", len(rels))
-	}
-
 	expected := []struct {
 		name, ver, constraint string
 	}{
@@ -272,8 +269,12 @@ qux
 		{"bar", "2.0", "LT"},
 		{"baz", "1.5", "EQ"},
 		{"qux", "", ""},
+		{"libstdc++", "16.2.1+r23+gd564253eb6c8-1", "EQ"},
 	}
 
+	if len(rels) != len(expected) {
+		t.Fatalf("expected %d relations, got %d", len(expected), len(rels))
+	}
 	for i, e := range expected {
 		if rels[i].TargetName != e.name {
 			t.Errorf("rel[%d].TargetName = %q, want %q", i, rels[i].TargetName, e.name)

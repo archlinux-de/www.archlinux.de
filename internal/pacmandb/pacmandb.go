@@ -193,7 +193,7 @@ func parsePackager(s string, pkg *Package) {
 	pkg.PackagerEmail = strings.TrimSpace(m[2])
 }
 
-var relationRe = regexp.MustCompile(`^([\w\-+@.]+?)(?:(<=|>=|<|>|=)([\w.:\-]+))?(?::.+)?$`)
+var relationRe = regexp.MustCompile(`^([\w\-+@.]+?)(?:(<=|>=|<|>|=)([\w.:+\-]+))?(?::.+)?$`)
 
 func addRelations(pkg *Package, relType string, values []string) {
 	for _, v := range values {
