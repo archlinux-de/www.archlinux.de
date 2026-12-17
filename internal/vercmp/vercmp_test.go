@@ -45,6 +45,8 @@ func TestVercmp(t *testing.T) {
 		{"1.0b", "1.0beta", -1},
 		{"1.0beta", "1.0rc", -1},
 		{"1.0rc", "1.0", -1},
+		{"1.0rc1", "1.0", -1},
+		{"1.0", "1.0rc1", 1},
 
 		// going crazy? alpha-dotted versions
 		{"1.5.a", "1.5", 1},

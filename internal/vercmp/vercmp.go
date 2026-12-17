@@ -151,10 +151,10 @@ func rpmvercmp(a, b string) int {
 		return 0
 	}
 
-	// One has remaining characters
+	// A trailing alpha suffix sorts before the final release.
 	if ia >= len(a) {
-		if ib < len(b) && !isAlpha(b[ib]) {
-			return -1
+		if isAlpha(b[ib]) {
+			return 1
 		}
 		return -1
 	}
