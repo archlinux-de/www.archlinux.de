@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -121,6 +122,10 @@ func fetchAll(ctx context.Context, baseURL string, parse func([]byte) ([]popular
 }
 
 func applyUpdates(ctx context.Context, db *sql.DB, resetSQL, updateSQL string, items []popularityItem) error {
+	if len(items) == 0 {
+		return errors.New("empty popularity data")
+	}
+
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -137,10 +142,20 @@ func applyUpdates(ctx context.Context, db *sql.DB, resetSQL, updateSQL string, i
 	}
 	defer func() { _ = stmt.Close() }()
 
+	var updated int64
 	for _, item := range items {
-		if _, err := stmt.ExecContext(ctx, item.Popularity, item.Count, item.Samples, item.Key); err != nil {
+		result, err := stmt.ExecContext(ctx, item.Popularity, item.Count, item.Samples, item.Key)
+		if err != nil {
 			return err
 		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		updated += n
+	}
+	if updated == 0 {
+		return errors.New("no popularity data matched local records")
 	}
 
 	return tx.Commit()

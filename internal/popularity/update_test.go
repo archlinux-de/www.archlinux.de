@@ -7,6 +7,31 @@ import (
 	"archded/internal/database"
 )
 
+func TestApplyUpdatesPreservesScoresWithoutMatches(t *testing.T) {
+	db, err := database.New(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	if _, err := db.Exec(`INSERT INTO mirror (url, country_code, country_name, popularity_recent)
+		VALUES ('https://example.org/', 'DE', 'Germany', 75)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, items := range [][]popularityItem{nil, {{Key: "unknown"}}} {
+		err := applyUpdates(t.Context(), db,
+			`UPDATE mirror SET popularity_recent = 0`,
+			`UPDATE mirror SET popularity_recent = ?, popularity_count = ?, popularity_samples = ? WHERE url = ?`, items)
+		if err == nil {
+			t.Fatal("expected update without matches to fail")
+		}
+		var score float64
+		if err := db.QueryRow("SELECT popularity_recent FROM mirror").Scan(&score); err != nil || score != 75 {
+			t.Fatalf("expected original score, got %v, err %v", score, err)
+		}
+	}
+}
+
 func TestUpdatePackagesSkipsTesting(t *testing.T) {
 	db, err := database.New(":memory:")
 	if err != nil {
