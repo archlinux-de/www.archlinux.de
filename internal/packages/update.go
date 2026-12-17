@@ -20,6 +20,13 @@ type repoConfig struct {
 	Testing      bool
 }
 
+func (repo repoConfig) validatePackageCount(count, existing int) error {
+	if !repo.Testing && (count == 0 || count*2 < existing) {
+		return fmt.Errorf("refusing incomplete %s snapshot: %d packages, %d existing", repo.Name, count, existing)
+	}
+	return nil
+}
+
 var repositories = []repoConfig{
 	{"core", "x86_64", false},        //nolint:goconst
 	{"core-testing", "x86_64", true}, //nolint:goconst
@@ -160,10 +167,12 @@ func fetchRepository(ctx context.Context, db *sql.DB, client *http.Client, mirro
 
 func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader) error {
 	var repoID int64
+	var existing int
 	err := tx.QueryRowContext(ctx,
-		`SELECT id FROM repository WHERE name = ? AND architecture = ?`,
+		`SELECT id, (SELECT count(*) FROM package WHERE repository_id = r.id)
+		 FROM repository r WHERE name = ? AND architecture = ?`,
 		repo.Name, repo.Architecture,
-	).Scan(&repoID)
+	).Scan(&repoID, &existing)
 	if err != nil {
 		return fmt.Errorf("find repository: %w", err)
 	}
@@ -215,24 +224,15 @@ func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader)
 	defer func() { _ = insertFiles.Close() }()
 
 	upsertedIDs := make(map[int64]struct{})
-	count := 0
 
 	if err := pacmandb.Parse(r, func(pkg pacmandb.Package) error {
-		if pkg.Architecture == "" {
-			return fmt.Errorf("package %s has no architecture", pkg.Name)
+		if pkg.Name == "" || pkg.Version == "" || pkg.Architecture == "" {
+			return fmt.Errorf("missing name, version or architecture for package %q", pkg.Name)
 		}
 
 		var pkgURL string
 		if pkg.URL != "" && sanitize.IsValidURL(pkg.URL, "http", "https") {
 			pkgURL = pkg.URL
-		}
-
-		var provides []string
-		for _, rel := range pkg.Relations {
-			//nolint:goconst // literal is clearer
-			if rel.Type == "provides" {
-				provides = append(provides, rel.TargetName)
-			}
 		}
 
 		var pkgID int64
@@ -241,13 +241,12 @@ func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader)
 			pkg.BuildDate, pkg.Architecture, pkg.CompressedSize, pkg.InstalledSize,
 			pkg.PackagerName, pkg.PackagerEmail,
 			pacmandb.LicensesJSON(pkg.Licenses), pacmandb.GroupsJSON(pkg.Groups),
-			strings.Join(provides, " "),
+			providedNames(pkg.Relations),
 		).Scan(&pkgID); err != nil {
 			return fmt.Errorf("upsert package %s: %w", pkg.Name, err)
 		}
 
 		upsertedIDs[pkgID] = struct{}{}
-		count++
 
 		for _, rel := range pkg.Relations {
 			if _, err := insertRel.ExecContext(ctx,
@@ -269,9 +268,24 @@ func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader)
 		return fmt.Errorf("parse %s: %w", repo.Name, err)
 	}
 
-	slog.Info("parsed packages", "repo", repo.Name, "count", count)
+	if err := repo.validatePackageCount(len(upsertedIDs), existing); err != nil {
+		return err
+	}
+	slog.Info("parsed packages", "repo", repo.Name, "count", len(upsertedIDs))
 
 	return deleteStalePackages(ctx, tx, repoID, upsertedIDs)
+}
+
+func providedNames(relations []pacmandb.Relation) string {
+	var provides []string
+	for _, rel := range relations {
+		//nolint:goconst // literal is clearer
+		if rel.Type == "provides" {
+			provides = append(provides, rel.TargetName)
+		}
+	}
+
+	return strings.Join(provides, " ")
 }
 
 func deleteStalePackages(ctx context.Context, tx *sql.Tx, repoID int64, keepIDs map[int64]struct{}) error {

@@ -159,6 +159,34 @@ func TestSyncRepositoriesRollsBackOnLaterFailure(t *testing.T) {
 	}
 }
 
+func TestSyncRejectsIncompleteStableRepository(t *testing.T) {
+	db := setupSyncDB(t)
+	initial := []pacmandb.Package{{Name: "bash", Version: "1"}, {Name: "linux", Version: "1"}, {Name: "glibc", Version: "1"}}
+	if err := syncPackagesForTest(t.Context(), db, coreRepo, packagesToArchive(t, initial)); err != nil {
+		t.Fatal(err)
+	}
+	for _, incomplete := range [][]pacmandb.Package{nil, initial[:1]} {
+		if err := syncPackagesForTest(t.Context(), db, coreRepo, packagesToArchive(t, incomplete)); err == nil {
+			t.Fatalf("accepted %d packages", len(incomplete))
+		}
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM package").Scan(&count); err != nil || count != len(initial) {
+			t.Fatalf("expected original packages, got %d, err %v", count, err)
+		}
+	}
+}
+
+func TestSyncAllowsEmptyTestingRepository(t *testing.T) {
+	db := setupSyncDB(t)
+	repo := repoConfig{Name: "core-testing", Architecture: "x86_64", Testing: true}
+	if err := ensureRepository(t.Context(), db, repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncPackagesForTest(t.Context(), db, repo, packagesToArchive(t, nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSyncPreservesPopularity(t *testing.T) {
 	db := setupSyncDB(t)
 	ctx := context.Background()
