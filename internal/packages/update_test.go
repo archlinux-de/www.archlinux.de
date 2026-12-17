@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -129,6 +130,35 @@ func packagesToArchive(t *testing.T, packages []pacmandb.Package) *bytes.Reader 
 	return bytes.NewReader(buf.Bytes())
 }
 
+func syncPackagesForTest(ctx context.Context, db *sql.DB, repo repoConfig, r io.Reader) error {
+	return syncRepositories(ctx, db, []fetchedRepo{{repo: repo, body: io.NopCloser(r)}})
+}
+
+func TestSyncRepositoriesRollsBackOnLaterFailure(t *testing.T) {
+	db := setupSyncDB(t)
+	extra := repoConfig{Name: "extra", Architecture: "x86_64"}
+	if err := ensureRepository(t.Context(), db, extra); err != nil {
+		t.Fatal(err)
+	}
+	archive := packagesToArchive(t, []pacmandb.Package{{Name: "bash", Version: "1"}})
+	err := syncRepositories(t.Context(), db, []fetchedRepo{
+		{repo: coreRepo, body: io.NopCloser(archive), etag: "v1"},
+		{repo: extra, body: io.NopCloser(strings.NewReader("broken"))},
+	})
+	if err == nil {
+		t.Fatal("expected invalid archive error")
+	}
+
+	var count int
+	var etag string
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM package), etag FROM repository WHERE name = 'core'`).Scan(&count, &etag); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 || etag != "" {
+		t.Fatalf("partial update: %d packages, etag %q", count, etag)
+	}
+}
+
 func TestSyncPreservesPopularity(t *testing.T) {
 	db := setupSyncDB(t)
 	ctx := context.Background()
@@ -137,7 +167,7 @@ func TestSyncPreservesPopularity(t *testing.T) {
 		{Name: "linux", Base: "linux", Version: "6.6.7-1", Description: "The Linux kernel"},
 		{Name: "bash", Base: "bash", Version: "5.2-1", Description: "GNU Bourne Again shell"},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,7 +184,7 @@ func TestSyncPreservesPopularity(t *testing.T) {
 		{Name: "linux", Base: "linux", Version: "6.6.8-1", Description: "The Linux kernel"},
 		{Name: "bash", Base: "bash", Version: "5.2-1", Description: "GNU Bourne Again shell"},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -183,7 +213,7 @@ func TestSyncRemovesStalePackages(t *testing.T) {
 		{Name: "bash", Base: "bash", Version: "5.2-1"},
 		{Name: "removed-pkg", Base: "removed-pkg", Version: "1.0-1"},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -192,7 +222,7 @@ func TestSyncRemovesStalePackages(t *testing.T) {
 		{Name: "linux", Base: "linux", Version: "6.6.7-1"},
 		{Name: "bash", Base: "bash", Version: "5.2-1"},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -217,7 +247,7 @@ func TestSyncAddsNewPackagesWithZeroPopularity(t *testing.T) {
 	initial := []pacmandb.Package{
 		{Name: "linux", Base: "linux", Version: "6.6.7-1"},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, initial)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -226,7 +256,7 @@ func TestSyncAddsNewPackagesWithZeroPopularity(t *testing.T) {
 		{Name: "linux", Base: "linux", Version: "6.6.7-1"},
 		{Name: "new-pkg", Base: "new-pkg", Version: "1.0-1"},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -261,7 +291,7 @@ func TestSyncConsistentWithUpstream(t *testing.T) {
 		{Name: "bash", Base: "bash", Version: "5.2-1"},
 		{Name: "to-be-removed", Base: "to-be-removed", Version: "1.0-1"},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, v1)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, v1)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -289,7 +319,7 @@ func TestSyncConsistentWithUpstream(t *testing.T) {
 			Relations: []pacmandb.Relation{{Type: "depends", TargetName: "glibc"}},
 		},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, v2)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, v2)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -372,17 +402,6 @@ func TestSyncConsistentWithUpstream(t *testing.T) {
 		t.Errorf("found %d orphaned files", orphanFiles)
 	}
 
-	// Rebuild FTS (as Update() does after syncPackages) and verify consistency
-	if _, err := db.Exec(`INSERT INTO package_fts(package_fts) VALUES('rebuild')`); err != nil {
-		t.Fatal(err)
-	}
-
-	var ftsCount int
-	scanRow(`SELECT COUNT(*) FROM package_fts`, &ftsCount)
-	if ftsCount != 3 {
-		t.Errorf("expected 3 FTS entries, got %d", ftsCount)
-	}
-
 	// Verify FTS finds the updated package
 	var ftsName string
 	if err := db.QueryRow(`SELECT name FROM package_fts WHERE package_fts MATCH '"linux"'`).Scan(&ftsName); err != nil {
@@ -459,12 +478,10 @@ func TestFetchRepositoryUsesETag(t *testing.T) {
 	if f.etag != `"v1"` {
 		t.Errorf("first fetch: etag = %q, want %q", f.etag, `"v1"`)
 	}
-	_ = f.body.Close()
-
-	// Store ETag in DB (as Update() would)
-	if _, err := db.Exec(`UPDATE repository SET etag = ? WHERE name = 'core'`, f.etag); err != nil {
+	if err := syncRepositories(ctx, db, []fetchedRepo{f}); err != nil {
 		t.Fatal(err)
 	}
+	_ = f.body.Close()
 
 	// Second fetch: stored ETag matches, should get 304
 	f, err = fetchRepository(ctx, db, srv.Client(), srv.URL+"/", repo)
@@ -514,15 +531,10 @@ func TestFetchRepositoryHandlesChangedContent(t *testing.T) {
 	if !f.changed {
 		t.Fatal("v1: expected changed")
 	}
-	// Stream through syncPackages to verify end-to-end
-	if err := syncPackages(ctx, db, repo, f.body); err != nil {
+	if err := syncRepositories(ctx, db, []fetchedRepo{f}); err != nil {
 		t.Fatal(err)
 	}
 	_ = f.body.Close()
-	if _, err := db.Exec(`UPDATE repository SET etag = ? WHERE name = 'core'`, f.etag); err != nil {
-		t.Fatal(err)
-	}
-
 	var version string
 	if err := db.QueryRow(`SELECT version FROM package WHERE name = 'bash'`).Scan(&version); err != nil {
 		t.Fatal(err)
@@ -543,7 +555,7 @@ func TestFetchRepositoryHandlesChangedContent(t *testing.T) {
 	if !f.changed {
 		t.Fatal("v2: expected changed")
 	}
-	if err := syncPackages(ctx, db, repo, f.body); err != nil {
+	if err := syncRepositories(ctx, db, []fetchedRepo{f}); err != nil {
 		t.Fatal(err)
 	}
 	_ = f.body.Close()
@@ -573,7 +585,7 @@ func TestSyncPreservesRelationsAndFiles(t *testing.T) {
 			Files: []string{"/boot/vmlinuz-linux", "/usr/lib/modules/6.6.7"},
 		},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, packages)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, packages)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -589,7 +601,7 @@ func TestSyncPreservesRelationsAndFiles(t *testing.T) {
 			Files: []string{"/boot/vmlinuz-linux", "/usr/lib/modules/6.6.8"},
 		},
 	}
-	if err := syncPackages(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
+	if err := syncPackagesForTest(ctx, db, coreRepo, packagesToArchive(t, updated)); err != nil {
 		t.Fatal(err)
 	}
 

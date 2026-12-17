@@ -66,48 +66,41 @@ func Update(ctx context.Context, db *sql.DB, mirror string) error {
 	}
 	wg.Wait()
 
-	if firstErr != nil {
-		// Close any open response bodies on error
-		for _, f := range fetched {
-			if f.body != nil {
-				_ = f.body.Close()
-			}
+	var changed []fetchedRepo
+	for _, f := range fetched {
+		if f.changed {
+			defer func() { _ = f.body.Close() }()
+			changed = append(changed, f)
 		}
+	}
+	if firstErr != nil || len(changed) == 0 {
 		return firstErr
 	}
+	return syncRepositories(ctx, db, changed)
+}
 
-	// Stream parse + DB write sequentially for changed repos
-	changed := false
-	for _, f := range fetched {
-		if !f.changed {
-			continue
-		}
-		changed = true
-		if err := syncPackages(ctx, db, f.repo, f.body); err != nil {
-			// Close remaining bodies
-			_ = f.body.Close()
-			for _, f2 := range fetched {
-				if f2.body != nil && f2.body != f.body {
-					_ = f2.body.Close()
-				}
-			}
+func syncRepositories(ctx context.Context, db *sql.DB, changed []fetchedRepo) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, f := range changed {
+		if err := syncPackages(ctx, tx, f.repo, f.body); err != nil {
 			return err
 		}
-		_ = f.body.Close()
-		if _, err := db.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE repository SET etag = ? WHERE name = ? AND architecture = ?`,
 			f.etag, f.repo.Name, f.repo.Architecture); err != nil {
 			return fmt.Errorf("update etag %s: %w", f.repo.Name, err)
 		}
 	}
 
-	if changed {
-		if _, err := db.ExecContext(ctx, `INSERT INTO package_fts(package_fts) VALUES('rebuild')`); err != nil {
-			return fmt.Errorf("rebuild fts: %w", err)
-		}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO package_fts(package_fts) VALUES('rebuild')`); err != nil {
+		return fmt.Errorf("rebuild fts: %w", err)
 	}
-
-	return nil
+	return tx.Commit()
 }
 
 func ensureRepository(ctx context.Context, db *sql.DB, repo repoConfig) error {
@@ -123,9 +116,12 @@ func fetchRepository(ctx context.Context, db *sql.DB, client *http.Client, mirro
 	url := fmt.Sprintf("%s%s/os/%s/%s.files", mirror, repo.Name, repo.Architecture, repo.Name)
 
 	var storedEtag string
-	_ = db.QueryRowContext(ctx,
+	err := db.QueryRowContext(ctx,
 		`SELECT etag FROM repository WHERE name = ? AND architecture = ?`,
 		repo.Name, repo.Architecture).Scan(&storedEtag)
+	if err != nil {
+		return fetchedRepo{}, fmt.Errorf("read etag: %w", err)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -162,15 +158,9 @@ func fetchRepository(ctx context.Context, db *sql.DB, client *http.Client, mirro
 	}, nil
 }
 
-func syncPackages(ctx context.Context, db *sql.DB, repo repoConfig, r io.Reader) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
+func syncPackages(ctx context.Context, tx *sql.Tx, repo repoConfig, r io.Reader) error {
 	var repoID int64
-	err = tx.QueryRowContext(ctx,
+	err := tx.QueryRowContext(ctx,
 		`SELECT id FROM repository WHERE name = ? AND architecture = ?`,
 		repo.Name, repo.Architecture,
 	).Scan(&repoID)
@@ -281,11 +271,7 @@ func syncPackages(ctx context.Context, db *sql.DB, repo repoConfig, r io.Reader)
 
 	slog.Info("parsed packages", "repo", repo.Name, "count", count)
 
-	if err := deleteStalePackages(ctx, tx, repoID, upsertedIDs); err != nil {
-		return err
-	}
-
-	return tx.Commit()
+	return deleteStalePackages(ctx, tx, repoID, upsertedIDs)
 }
 
 func deleteStalePackages(ctx context.Context, tx *sql.Tx, repoID int64, keepIDs map[int64]struct{}) error {
