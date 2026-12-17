@@ -72,6 +72,19 @@ func TestSitemap(t *testing.T) {
 	}
 }
 
+func TestSitemapRejectsPartialResults(t *testing.T) {
+	db := setupTestDB(t)
+	if _, err := db.Exec("DROP TABLE news_item"); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(news.NewRepository(db), packages.NewRepository(db), releases.NewRepository(db))
+	rr := httptest.NewRecorder()
+	handler.index(rr, httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil))
+	if rr.Code != http.StatusInternalServerError || strings.Contains(rr.Body.String(), "<urlset") {
+		t.Errorf("expected server error without a partial sitemap, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
 func TestSitemap_EmptyDB(t *testing.T) {
 	db, err := database.New(":memory:")
 	if err != nil {

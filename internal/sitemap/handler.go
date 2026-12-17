@@ -51,34 +51,43 @@ func (h *Handler) index(w http.ResponseWriter, r *http.Request) {
 		{Loc: baseURL + "/download"},
 	}
 
-	if pkgRefs, err := h.packages.AllStableRefs(ctx); err == nil {
-		for _, ref := range pkgRefs {
-			u := siteURL{Loc: baseURL + "/packages/" + ref.Repository + "/" + ref.Architecture + "/" + ref.Name}
-			if ref.BuildDate > 0 {
-				u.LastMod = time.Unix(ref.BuildDate, 0).UTC().Format("2006-01-02")
-			}
-			urls = append(urls, u)
+	pkgRefs, err := h.packages.AllStableRefs(ctx)
+	if err != nil {
+		layout.ServerError(w, "list sitemap packages", err)
+		return
+	}
+	for _, ref := range pkgRefs {
+		u := siteURL{Loc: baseURL + "/packages/" + ref.Repository + "/" + ref.Architecture + "/" + ref.Name}
+		if ref.BuildDate > 0 {
+			u.LastMod = time.Unix(ref.BuildDate, 0).UTC().Format("2006-01-02")
 		}
+		urls = append(urls, u)
 	}
 
-	if newsRefs, err := h.news.AllRefs(ctx); err == nil {
-		for _, ref := range newsRefs {
-			u := siteURL{Loc: baseURL + ref.URL()}
-			if ref.LastModified > 0 {
-				u.LastMod = time.Unix(ref.LastModified, 0).UTC().Format("2006-01-02")
-			}
-			urls = append(urls, u)
+	newsRefs, err := h.news.AllRefs(ctx)
+	if err != nil {
+		layout.ServerError(w, "list sitemap news", err)
+		return
+	}
+	for _, ref := range newsRefs {
+		u := siteURL{Loc: baseURL + ref.URL()}
+		if ref.LastModified > 0 {
+			u.LastMod = time.Unix(ref.LastModified, 0).UTC().Format("2006-01-02")
 		}
+		urls = append(urls, u)
 	}
 
-	if relRefs, err := h.releases.AllRefs(ctx); err == nil {
-		for _, ref := range relRefs {
-			u := siteURL{Loc: baseURL + "/releases/" + ref.Version}
-			if ref.Created > 0 {
-				u.LastMod = time.Unix(ref.Created, 0).UTC().Format("2006-01-02")
-			}
-			urls = append(urls, u)
+	relRefs, err := h.releases.AllRefs(ctx)
+	if err != nil {
+		layout.ServerError(w, "list sitemap releases", err)
+		return
+	}
+	for _, ref := range relRefs {
+		u := siteURL{Loc: baseURL + "/releases/" + ref.Version}
+		if ref.Created > 0 {
+			u.LastMod = time.Unix(ref.Created, 0).UTC().Format("2006-01-02")
 		}
+		urls = append(urls, u)
 	}
 
 	w.Header().Set("Cache-Control", "public, max-age=86400")
