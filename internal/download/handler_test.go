@@ -96,6 +96,22 @@ func TestISO_Unavailable(t *testing.T) {
 	}
 }
 
+func TestISOLookupFailure(t *testing.T) {
+	db := setupTestDB(t)
+	mux := http.NewServeMux()
+	NewHandler(releases.NewRepository(db), testManifest(), "https://example.org/").RegisterRoutes(mux)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/download/iso/2024.01.01", "/download/iso/2024.01.01/archlinux.iso"} {
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+		if rr.Code != http.StatusInternalServerError {
+			t.Errorf("%s: expected 500, got %d", path, rr.Code)
+		}
+	}
+}
+
 func TestISO_NotFound(t *testing.T) {
 	mux := newTestMux(t)
 

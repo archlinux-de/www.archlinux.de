@@ -1,6 +1,8 @@
 package download
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
@@ -32,7 +34,7 @@ func NewHandler(
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /download", h.index)
 	mux.HandleFunc("GET /download/iso/{version}/{file}", h.iso)
-	mux.HandleFunc("GET /download/iso/{version}", h.isoDir)
+	mux.HandleFunc("GET /download/iso/{version}", h.iso)
 	mux.HandleFunc("GET /download/{repository}/os/{architecture}/{file}", h.pkg)
 	mux.HandleFunc("GET /download/{file...}", h.fallback)
 }
@@ -93,8 +95,12 @@ func (h *Handler) iso(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
 
 	ra, err := h.releases.Availability(r.Context(), version)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		layout.ServerError(w, "get release availability", err)
 		return
 	}
 
@@ -110,29 +116,6 @@ func (h *Handler) iso(w http.ResponseWriter, r *http.Request) {
 
 	// #nosec G710 -- h.mirror is from trusted configuration
 	http.Redirect(w, r, h.mirror+"iso/"+version+"/"+file, http.StatusTemporaryRedirect)
-}
-
-func (h *Handler) isoDir(w http.ResponseWriter, r *http.Request) {
-	version := r.PathValue("version")
-
-	ra, err := h.releases.Availability(r.Context(), version)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-
-	if !ra.Available {
-		dirVersion := version
-		if mapped, ok := versionDirMap[version]; ok {
-			dirVersion = mapped
-		}
-		// #nosec G710 -- mirrorArchive is a constant
-		http.Redirect(w, r, mirrorArchive+"iso/"+dirVersion+"/", http.StatusMovedPermanently)
-		return
-	}
-
-	// #nosec G710 -- h.mirror is from trusted configuration
-	http.Redirect(w, r, h.mirror+"iso/"+version+"/", http.StatusTemporaryRedirect)
 }
 
 func (h *Handler) pkg(w http.ResponseWriter, r *http.Request) {
