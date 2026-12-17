@@ -14,6 +14,8 @@ import (
 	"strings"
 )
 
+const maxEntrySize = 64 << 20 // 64 MiB per package description or file list.
+
 type Package struct {
 	Name           string
 	Base           string
@@ -74,6 +76,9 @@ func Parse(r io.Reader, fn func(Package) error) error {
 
 		if base != "desc" && base != "files" {
 			continue
+		}
+		if hdr.Size > maxEntrySize {
+			return fmt.Errorf("oversized package entry %s: %d bytes", hdr.Name, hdr.Size)
 		}
 
 		if dir != curDir && curDir != "" {

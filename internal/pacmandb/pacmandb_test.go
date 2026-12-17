@@ -51,6 +51,22 @@ func parseAll(t *testing.T, archive *bytes.Buffer) []Package {
 	return packages
 }
 
+func TestParseRejectsOversizedEntryBeforeReading(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "bash-1/files", Size: maxEntrySize + 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err := Parse(&buf, func(Package) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "oversized package entry") {
+		t.Fatalf("expected size error, got %v", err)
+	}
+}
+
 func TestParseRejectsCorruptChecksum(t *testing.T) {
 	archive := makeTestArchive(t, map[string]string{"bash-1/desc": "%NAME%\nbash\n"})
 	archive.Bytes()[archive.Len()-8] ^= 1 // First byte of the gzip CRC32.

@@ -15,6 +15,7 @@ const (
 	packageStatsURL = "https://pkgstats.archlinux.de/api/packages"
 	mirrorStatsURL  = "https://pkgstats.archlinux.de/api/mirrors"
 	fetchLimit      = 10000
+	maxPageSize     = 16 << 20 // 16 MiB per page.
 )
 
 type popularityItem struct {
@@ -100,10 +101,13 @@ func fetchAll(ctx context.Context, baseURL string, parse func([]byte) ([]popular
 			return nil, fmt.Errorf("fetch %s: status %d", baseURL, resp.StatusCode)
 		}
 
-		body, err := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxPageSize+1))
 		_ = resp.Body.Close()
 		if err != nil {
 			return nil, err
+		}
+		if len(body) > maxPageSize {
+			return nil, fmt.Errorf("fetch %s: page exceeds %d bytes", baseURL, maxPageSize)
 		}
 
 		items, count, err := parse(body)
