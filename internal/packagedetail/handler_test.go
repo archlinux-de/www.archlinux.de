@@ -265,8 +265,8 @@ func TestFiles_NoFiles(t *testing.T) {
 	}
 
 	body := strings.TrimSpace(rr.Body.String())
-	if body != "null" {
-		t.Errorf("expected null for package without files, got %q", body)
+	if body != "[]" {
+		t.Errorf("expected empty array for package without files, got %q", body)
 	}
 }
 

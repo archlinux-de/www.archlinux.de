@@ -180,6 +180,9 @@ func (h *Handler) files(w http.ResponseWriter, r *http.Request) {
 		layout.ServerError(w, "load package files", err)
 		return
 	}
+	if files == nil {
+		files = []string{}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(files); err != nil {

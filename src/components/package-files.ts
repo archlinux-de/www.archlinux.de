@@ -19,9 +19,14 @@ class PackageFiles extends HTMLElement {
                 if (!response.ok) {
                     throw new Error(`HTTP ${response.status}`);
                 }
-                const files: string[] = await response.json();
-
-                button.remove();
+                const files: string[] | null = await response.json();
+                if (!files?.length) {
+                    const message = document.createElement("p");
+                    message.className = "text-muted ms-4";
+                    message.textContent = "Keine Dateien gefunden.";
+                    this.replaceChildren(message);
+                    return;
+                }
 
                 const ul = document.createElement("ul");
                 ul.className = "list-unstyled ms-4 overflow-auto";
@@ -35,7 +40,7 @@ class PackageFiles extends HTMLElement {
                     ul.appendChild(li);
                 }
 
-                this.appendChild(ul);
+                this.replaceChildren(ul);
             } catch {
                 button.textContent = "Fehler beim Laden";
                 button.disabled = false;
