@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,15 @@ func parseAll(t *testing.T, archive *bytes.Buffer) []Package {
 		t.Fatal(err)
 	}
 	return packages
+}
+
+func TestParseRejectsCorruptChecksum(t *testing.T) {
+	archive := makeTestArchive(t, map[string]string{"bash-1/desc": "%NAME%\nbash\n"})
+	archive.Bytes()[archive.Len()-8] ^= 1 // First byte of the gzip CRC32.
+	err := Parse(archive, func(Package) error { return nil })
+	if !errors.Is(err, gzip.ErrChecksum) {
+		t.Fatalf("expected gzip checksum error, got %v", err)
+	}
 }
 
 func TestParseBasicPackage(t *testing.T) {

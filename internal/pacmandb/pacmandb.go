@@ -97,6 +97,13 @@ func Parse(r io.Reader, fn func(Package) error) error {
 		}
 	}
 
+	// Read past tar padding to verify the gzip checksum.
+	const maxPadding = 1 << 20
+	if _, err := io.CopyN(io.Discard, gz, maxPadding+1); err == nil {
+		return errors.New("excessive padding after tar archive")
+	} else if !errors.Is(err, io.EOF) {
+		return fmt.Errorf("gzip: %w", err)
+	}
 	return emit()
 }
 
