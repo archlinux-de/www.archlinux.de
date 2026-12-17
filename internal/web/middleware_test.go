@@ -74,6 +74,7 @@ func TestChain(t *testing.T) {
 
 func TestRecovery(t *testing.T) {
 	handler := Recovery()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=300")
 		panic("test panic")
 	}))
 
@@ -82,6 +83,9 @@ func TestRecovery(t *testing.T) {
 
 	if rr.Code != http.StatusInternalServerError {
 		t.Errorf("expected 500, got %d", rr.Code)
+	}
+	if got := rr.Result().Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
 	}
 }
 

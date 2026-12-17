@@ -42,5 +42,6 @@ func ServerError(w http.ResponseWriter, msg string, err error) {
 		return
 	}
 	slog.Error(msg, "error", err)
+	w.Header().Set("Cache-Control", "no-store")
 	http.Error(w, "internal server error", http.StatusInternalServerError)
 }

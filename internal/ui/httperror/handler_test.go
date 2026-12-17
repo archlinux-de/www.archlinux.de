@@ -53,6 +53,20 @@ func TestMiddleware_Intercepts500(t *testing.T) {
 	}
 }
 
+func TestNonHTMLServerErrorDisablesCaching(t *testing.T) {
+	handler := Middleware(testManifest())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		layout.ServerError(w, "query failed", http.ErrServerClosed)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/news/feed", nil)
+	req.Header.Set("Accept", "application/atom+xml")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if got := rr.Result().Header.Get("Cache-Control"); rr.Code != http.StatusInternalServerError || got != "no-store" {
+		t.Errorf("status %d, Cache-Control %q", rr.Code, got)
+	}
+}
+
 func TestMiddleware_SkipIntercept(t *testing.T) {
 	handler := Middleware(testManifest())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		SkipIntercept(w)

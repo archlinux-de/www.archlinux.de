@@ -48,6 +48,7 @@ func Recovery() Middleware {
 						"error", err,
 						"stack", string(debug.Stack()),
 					)
+					w.Header().Set("Cache-Control", "no-store")
 					http.Error(w, "internal server error", http.StatusInternalServerError)
 				}
 			}()
