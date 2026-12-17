@@ -212,6 +212,18 @@ func TestHandlerIndex_NoIndexOnRepoFilter(t *testing.T) {
 	}
 }
 
+func TestPackagePaginationBeyondTenThousand(t *testing.T) {
+	page := packagesData{Total: 15808, Limit: defaultLimit, Offset: 10000}
+	if !page.HasNext() {
+		t.Fatal("expected another page")
+	}
+	next := paginationURL("", "extra", "", page.NextOffset())
+	_, offset := layout.ParseSearchParams(httptest.NewRequest(http.MethodGet, next, nil))
+	if offset != page.NextOffset() {
+		t.Fatalf("%s parsed as offset %d", next, offset)
+	}
+}
+
 func TestPackagesData_Pagination(t *testing.T) {
 	d := packagesData{Total: 100, Limit: 25, Offset: 0}
 	if !d.HasNext() {

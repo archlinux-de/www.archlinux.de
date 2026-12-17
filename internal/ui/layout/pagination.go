@@ -7,7 +7,7 @@ import (
 
 const (
 	MaxSearchLen = 255
-	MaxOffset    = 10000
+	MaxOffset    = 100_000
 )
 
 func ParseSearchParams(r *http.Request) (search string, offset int) {
@@ -29,8 +29,11 @@ type Pagination struct {
 }
 
 func (p Pagination) HasPrevious() bool { return p.Offset > 0 }
-func (p Pagination) HasNext() bool     { return p.Offset+p.Limit < p.Total }
-func (p Pagination) From() int         { return p.Offset + 1 }
+func (p Pagination) HasNext() bool {
+	next := p.NextOffset()
+	return next < p.Total && next <= MaxOffset
+}
+func (p Pagination) From() int { return p.Offset + 1 }
 
 func (p Pagination) To() int {
 	to := min(p.Offset+p.Limit, p.Total)

@@ -43,6 +43,17 @@ func TestPagination_MiddlePage(t *testing.T) {
 	}
 }
 
+func TestPaginationOffsetLimit(t *testing.T) {
+	p := Pagination{Total: MaxOffset + 100, Limit: 25, Offset: MaxOffset - 25}
+	if !p.HasNext() {
+		t.Fatal("expected a link to the last allowed offset")
+	}
+	p.Offset = p.NextOffset()
+	if p.HasNext() {
+		t.Fatal("unexpected link beyond the offset limit")
+	}
+}
+
 func TestPagination_LastPage(t *testing.T) {
 	p := Pagination{Total: 90, Limit: 25, Offset: 75}
 	if !p.HasPrevious() {
