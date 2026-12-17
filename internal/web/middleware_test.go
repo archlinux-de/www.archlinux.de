@@ -25,6 +25,11 @@ func TestRedirectTrailingSlash(t *testing.T) {
 		{"trailing slash redirects", "/news/feed/", http.StatusMovedPermanently, "/news/feed"},
 		{"trailing slash with query", "/download/?foo=bar", http.StatusMovedPermanently, "/download?foo=bar"},
 		{"multiple trailing slashes", "/planet//", http.StatusMovedPermanently, "/planet"},
+		{"escaped path and query", "/news/a%3Fb%23c/?q=a%2Fb", http.StatusMovedPermanently, "/news/a%3Fb%23c?q=a%2Fb"},
+		{"escaped trailing separator", "/news%2F", http.StatusOK, ""},
+		{"ambiguous leading slashes", "//example.org/", http.StatusBadRequest, ""},
+		{"escaped leading slash", "/%2Fexample.org/", http.StatusBadRequest, ""},
+		{"backslash", "/%5Cexample.org/", http.StatusBadRequest, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -35,10 +40,8 @@ func TestRedirectTrailingSlash(t *testing.T) {
 			if rr.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rr.Code, tt.wantStatus)
 			}
-			if tt.wantTarget != "" {
-				if loc := rr.Header().Get("Location"); loc != tt.wantTarget {
-					t.Errorf("Location = %q, want %q", loc, tt.wantTarget)
-				}
+			if loc := rr.Header().Get("Location"); loc != tt.wantTarget {
+				t.Errorf("Location = %q, want %q", loc, tt.wantTarget)
 			}
 		})
 	}

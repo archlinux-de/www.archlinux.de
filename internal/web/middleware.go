@@ -22,11 +22,13 @@ func Chain(h http.Handler, middlewares ...Middleware) http.Handler {
 func RedirectTrailingSlash() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/" && strings.HasSuffix(r.URL.Path, "/") {
-				target := strings.TrimRight(r.URL.Path, "/")
-				if target == "" {
-					target = "/"
+			path := r.URL.EscapedPath()
+			if path != "/" && strings.HasSuffix(path, "/") {
+				if strings.HasPrefix(r.URL.Path, "//") || strings.Contains(r.URL.Path, `\`) {
+					http.Error(w, "invalid path", http.StatusBadRequest)
+					return
 				}
+				target := strings.TrimRight(path, "/")
 				if r.URL.RawQuery != "" {
 					target += "?" + r.URL.RawQuery
 				}
