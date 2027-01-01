@@ -1,7 +1,7 @@
 {
     "name": "archded",
     "type": "module",
-    "packageManager": "pnpm@12.25.1",
+    "packageManager": "pnpm@12.31.0",
     "scripts": {
         "build": "vite build",
         "watch": "vite build --watch",
@@ -9,15 +9,15 @@
         "format": "biome format --write"
     },
     "devDependencies": {
-        "@biomejs/biome": "^2.6.9",
+        "@biomejs/biome": "^2.6.12",
         "@fullhuman/postcss-purgecss": "^9.1.0",
-        "@types/node": "^26.6.11",
-        "cssnano": "^9.9.0",
+        "@types/node": "^26.6.12",
+        "cssnano": "^10.3.0",
         "cssnano-preset-advanced": "^10.0.0",
-        "sass": "^1.108.2",
-        "tsx": "^4.23.15",
-        "typescript": "^7.0.2",
-        "vite": "^8.4.0"
+        "sass": "^2.3.0",
+        "tsx": "^4.23.18",
+        "typescript": "^7.1.2",
+        "vite": "^8.4.6"
     },
     "dependencies": {
         "bootstrap": "^5.3.9",
